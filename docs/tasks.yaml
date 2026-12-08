@@ -1,0 +1,293 @@
+# Single source of truth for the build plan.
+# ROADMAP.md is generated from this file:   python scripts/build_roadmap.py
+# GitHub issues are created from this file: python scripts/sync_issues.py
+#
+# Each phase becomes a GitHub milestone; each task becomes an issue.
+
+phases:
+  - id: P0
+    name: "Phase 0 - Answers and inputs"
+    goal: "Collect everything the build depends on before writing code."
+    tasks:
+      - id: T01
+        title: "Confirm report form, recipient emails and CCs per league (EMSA, EDSA, ACAC)"
+        labels: [discovery, leagues]
+        body: |
+          For each league, find out:
+          - Is the Alberta Soccer (ASA) fillable misconduct PDF the required form, or does the league use its own form or portal?
+          - Which email address receives misconduct reports, and who should be CC'd?
+          Record the answers in `config/leagues.yaml`.
+          Done when: every league you referee has a form + recipient entry.
+      - id: T02
+        title: "Confirm deadlines per league"
+        labels: [discovery, leagues]
+        body: |
+          Known so far: EMSA wants the report by the next morning (or the game may not be paid); ASA expects abuse/threats against officials within 72 hours.
+          Confirm EDSA and ACAC deadlines.
+          Done when: `deadline_hours` is filled for each league in `config/leagues.yaml`.
+      - id: T03
+        title: "Confirm signature, one-report-per-person and caution-only rules"
+        labels: [discovery, leagues]
+        body: |
+          - Is a typed name accepted as the signature?
+          - One report per dismissed person, or one per match?
+          - Are caution-only reports needed?
+          - How long must the referee keep copies?
+      - id: T04
+        title: "Ask leagues whether a US-based AI service may read gamesheets"
+        labels: [discovery, privacy]
+        body: |
+          Gamesheets name minors and show registration IDs. AI processing happens in the US (no Canadian inference region).
+          Get a yes/no and note any conditions in `docs/privacy.md`.
+      - id: T05
+        title: "Collect 10-20 past gamesheets as a test set"
+        labels: [discovery, ai]
+        body: |
+          Mix of clean and messy sheets, different leagues, at least 5 with red cards and 3 with second cautions.
+          Store under `tests/fixtures/gamesheets/` locally only (gitignored) and write the true values in `tests/fixtures/gamesheets/truth.yaml`.
+      - id: T06
+        title: "Download the ASA fillable misconduct PDF and list its field names"
+        labels: [discovery, pdf]
+        body: |
+          Source: https://albertasoccer.com/wp-content/uploads/MisconductReportMarch2023_FILLABLE.pdf
+          Run `python scripts/list_pdf_fields.py forms/asa_misconduct_2023.pdf` and save the output to `docs/asa-pdf-fields.md` (field names, types, checkbox export values).
+      - id: T07
+        title: "Find the registration ID format for each league"
+        labels: [discovery, validation]
+        body: |
+          Length, prefix, digits only? Needed for the ID format check.
+      - id: T08
+        title: "Check whether rosters can be exported from Ref Centre or ArbiterSports"
+        labels: [discovery, validation]
+        body: |
+          A roster lets the bot cross-check jersey number, name and ID. Optional for MVP.
+
+  - id: P1
+    name: "Phase 1 - Accounts and project setup"
+    goal: "All accounts, keys and the empty project ready."
+    tasks:
+      - id: T09
+        title: "Create the Telegram bot with @BotFather"
+        labels: [setup, telegram]
+        body: |
+          - `/newbot`, name it, copy the token into `.env` as `TELEGRAM_BOT_TOKEN`.
+          - Get your own Telegram user ID (e.g. via @userinfobot) into `ALLOWED_TELEGRAM_USER_IDS`.
+          - Set bot description and commands: /start, /new, /history, /cancel, /help.
+      - id: T10
+        title: "Create Gemini API key on a paid tier"
+        labels: [setup, ai]
+        body: |
+          Enable billing so the free-tier data-use terms do not apply. Put the key in `.env` as `GEMINI_API_KEY`. Set a monthly budget alert (e.g. US$5).
+      - id: T11
+        title: "Create Anthropic API key"
+        labels: [setup, ai]
+        body: |
+          Used as the second reader for IDs and jersey numbers. Put in `.env` as `ANTHROPIC_API_KEY`. Set a spend limit.
+      - id: T12
+        title: "Set up Google Cloud project and Gmail API (gmail.send scope)"
+        labels: [setup, email]
+        body: |
+          - Create a Google Cloud project, enable the Gmail API.
+          - OAuth consent screen: External, add only the `gmail.send` scope, publish to "In production" (Testing mode tokens expire after ~7 days).
+          - Create a Desktop OAuth client, download `credentials.json` (gitignored).
+          - Fallback: Gmail app password over SMTP.
+      - id: T13
+        title: "Scaffold the Python project"
+        labels: [setup]
+        body: |
+          Python 3.12, `pyproject.toml`, ruff, pytest, pre-commit, `src/referee_report_agent/` package layout, `.env.example`.
+      - id: T14
+        title: "Add CI (lint + tests) with GitHub Actions"
+        labels: [setup, ci]
+        body: |
+          Run ruff and pytest on every push and PR. No secrets needed for unit tests.
+
+  - id: P2
+    name: "Phase 2 - Receive and extract (MVP weekend 1)"
+    goal: "Send a gamesheet to the bot and get correct JSON back."
+    tasks:
+      - id: T15
+        title: "Bot skeleton: long polling, allow-list, /start and /help"
+        labels: [telegram, mvp]
+        body: |
+          python-telegram-bot 22.x. Ignore any user not in `ALLOWED_TELEGRAM_USER_IDS`.
+      - id: T16
+        title: "Receive the gamesheet file and download it"
+        labels: [telegram, mvp]
+        body: |
+          Accept documents (preferred) and photos (take the largest size). If a compressed photo arrives, suggest resending as a file. Allow an optional second close-up of the cards box. 20 MB Telegram limit.
+      - id: T17
+        title: "Image preprocessing"
+        labels: [ai, mvp]
+        body: |
+          Fix EXIF rotation, resize to the model's useful max, optional crop/contrast. Keep the original for the audit trail.
+      - id: T18
+        title: "Define the extraction schema"
+        labels: [ai, mvp]
+        body: |
+          Pydantic models: match details, teams, players, cautions, send-offs. Every field = `{value, confidence: high|medium|low, illegible: bool, source: ai|referee}`. Values may be null; never guessed.
+      - id: T19
+        title: "Gemini extraction with structured output"
+        labels: [ai, mvp]
+        body: |
+          Prompt + JSON schema; instruct "never infer, mark illegible". Return validated pydantic object. Log tokens and cost.
+      - id: T20
+        title: "Model bake-off script on the test set"
+        labels: [ai, quality]
+        body: |
+          Run Gemini 3 Flash, Claude Sonnet 5.5 (and optionally an OpenAI model) over the fixtures; score exact match on registration IDs, jersey numbers and names. Pick primary + checker from the results.
+
+  - id: P3
+    name: "Phase 3 - PDF (MVP weekend 2)"
+    goal: "A filled, flattened ASA PDF that looks right in Chrome and Acrobat."
+    tasks:
+      - id: T21
+        title: "Map report fields to ASA PDF field names"
+        labels: [pdf, mvp]
+        body: |
+          `config/asa_field_map.yaml`: our field -> PDF field name; Law 12 reason enum -> checkbox export value.
+      - id: T22
+        title: "Fill and flatten the PDF with pypdf"
+        labels: [pdf, mvp]
+        body: |
+          `update_page_form_field_values(..., auto_regenerate=False)`, set checkboxes, flatten. Avoid AGPL libraries (PyMuPDF, iText).
+      - id: T23
+        title: "Handle long narratives"
+        labels: [pdf]
+        body: |
+          Shrink font within limits, else add a continuation page that references the game number.
+      - id: T24
+        title: "Render a PNG preview of the filled PDF"
+        labels: [pdf, mvp]
+        body: |
+          pypdfium2 (Apache/BSD) to render page 1-2 as PNG to send in Telegram.
+      - id: T25
+        title: "PDF tests"
+        labels: [pdf, quality]
+        body: |
+          Fill from a sample JSON, read back the field values, assert checkboxes and text.
+
+  - id: P4
+    name: "Phase 4 - Conversation and validation (MVP weekend 3)"
+    goal: "A full red card answered in under 3 minutes on a phone."
+    tasks:
+      - id: T26
+        title: "Conversation state machine with persistence"
+        labels: [telegram, mvp]
+        body: |
+          ConversationHandler states: AWAIT_SHEET -> EXTRACTING -> CONFIRM_MATCH -> WHO -> INCIDENT -> AFTER -> OFFICIALS -> REVIEW -> SENT/CANCELLED. Persist drafts (PicklePersistence or SQLite) so a restart does not lose answers.
+      - id: T27
+        title: "Question script sections A-E with buttons"
+        labels: [telegram, mvp]
+        body: |
+          Implement the questions in `docs/question-script.md`. Skip questions the AI answered with high confidence; turn them into a single confirm.
+      - id: T28
+        title: "IFAB Law 12 enums for send-off and caution reasons"
+        labels: [mvp, validation]
+        body: |
+          Seven send-off reasons and seven caution reasons as enums, used by buttons, the AI schema and the PDF checkbox map.
+      - id: T29
+        title: "Validation rules"
+        labels: [validation, mvp]
+        body: |
+          ID format per league, two cautions => second-caution reason, jersey/name/roster agreement, narrative length. Any failure becomes a question.
+      - id: T30
+        title: "Second-model check on IDs and jersey numbers"
+        labels: [ai, validation]
+        body: |
+          Ask Claude to re-read only the dismissed player's row. Disagreement => ask the referee (question B3).
+      - id: T31
+        title: "Review screen: summary + preview + Send / Edit / Cancel"
+        labels: [telegram, mvp]
+        body: |
+          Hard rule in code: no email without a Send tap on the final preview. Edit lets the referee pick a field and retype it.
+      - id: T32
+        title: "Multiple send-offs and official/spectator flows"
+        labels: [telegram]
+        body: |
+          Loop the WHO/INCIDENT/AFTER sections per dismissed person. Team official/spectator skip player ID.
+
+  - id: P5
+    name: "Phase 5 - Email and audit (MVP weekend 4)"
+    goal: "First real report sent and logged."
+    tasks:
+      - id: T33
+        title: "Send the PDF with the Gmail API (CC yourself)"
+        labels: [email, mvp]
+        body: |
+          gmail.send scope only. Subject: `Misconduct report - Game <#> - <date> - <player/team>`. Store the returned message ID. SMTP app-password fallback.
+      - id: T34
+        title: "League routing from leagues.yaml"
+        labels: [email, leagues, mvp]
+        body: |
+          Recipients, CCs, deadline and form per league. Abuse/threat to an official also goes to ASA.
+      - id: T35
+        title: "Audit store"
+        labels: [audit, mvp]
+        body: |
+          SQLite table `reports`: id, status, league, game, created/sent timestamps, gmail_message_id, pdf_sha256, raw_json, confirmed_json, change log (who changed what). Files: original photo, PDF.
+      - id: T36
+        title: "/history command and resend"
+        labels: [telegram, audit]
+        body: |
+          List recent reports (date, game, status); resend the PDF to yourself or the league.
+      - id: T37
+        title: "Retention job"
+        labels: [privacy, audit]
+        body: |
+          Delete photos and raw JSON after 90 days; PDFs at season end (or as leagues require).
+
+  - id: P6
+    name: "Phase 6 - Deploy"
+    goal: "Bot runs 24/7 in a Canadian region for about $0/month."
+    tasks:
+      - id: T38
+        title: "Dockerfile and webhook mode"
+        labels: [deploy]
+        body: |
+          Webhook replies 200 at once; AI, PDF and email run as a background task to avoid cold-start timeouts.
+      - id: T39
+        title: "Deploy to Cloud Run (Toronto/Montreal) or Azure Functions (Canada Central)"
+        labels: [deploy]
+        body: |
+          Pick one. Min instances 0. Set the Telegram webhook URL with a secret token header.
+      - id: T40
+        title: "Secrets and storage in the cloud"
+        labels: [deploy, privacy]
+        body: |
+          Secret Manager / Key Vault for tokens and keys. Bucket/Blob in a Canadian region with a 90-day lifecycle rule on photos.
+      - id: T41
+        title: "Error alerts"
+        labels: [deploy]
+        body: |
+          On any failure the bot messages you on Telegram with the report ID; nothing is sent silently or lost.
+      - id: T42
+        title: "End-to-end dry run, then first real report"
+        labels: [deploy, quality]
+        body: |
+          Send a test report to your own address first, check the PDF, then switch the league recipient on.
+
+  - id: P7
+    name: "Phase 7 - Later"
+    goal: "Nice-to-haves after the MVP proves itself."
+    tasks:
+      - id: T43
+        title: "Deadline reminders for unsent drafts"
+        labels: [enhancement]
+        body: |
+          Remind before each league's deadline if a draft is still open.
+      - id: T44
+        title: "Roster import for automatic cross-checks"
+        labels: [enhancement, validation]
+        body: |
+          Depends on T08.
+      - id: T45
+        title: "WhatsApp Cloud API channel"
+        labels: [enhancement]
+        body: |
+          Same core behind a second channel. Needs Meta business portfolio, a number not on WhatsApp, HTTPS webhook.
+      - id: T46
+        title: "Support other referees"
+        labels: [enhancement]
+        body: |
+          Per-referee profile (name, signature, default leagues), allow-list management.

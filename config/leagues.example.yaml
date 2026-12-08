@@ -1,0 +1,37 @@
+# Copy to config/leagues.yaml (gitignored) and fill in from tasks T01-T03.
+# Addresses change; confirm them each season.
+
+referee:
+  name: "Your Name"            # typed signature
+  email_cc: "you@example.com"
+
+leagues:
+  EMSA_COMMUNITY:
+    display: "EMSA Community"
+    form: asa_misconduct_2023
+    to: ["TODO@example.com"]
+    cc: []
+    deadline_hours: 12          # "by the next morning" - confirm
+  EMSA_PREMIER:
+    display: "EMSA Premier"
+    form: asa_misconduct_2023
+    to: ["TODO@example.com"]
+    cc: []
+    deadline_hours: 12
+  EDSA:
+    display: "EDSA"
+    form: asa_misconduct_2023   # confirm
+    to: ["TODO@example.com"]
+    cc: []
+    deadline_hours: 72          # confirm
+  ACAC:
+    display: "ACAC"
+    form: TODO                  # confirm form/portal
+    to: ["TODO@example.com"]
+    cc: []
+    deadline_hours: 72          # confirm
+
+# Added as a recipient when an official was abused or threatened (question D3).
+official_abuse:
+  to: ["TODO-asa@example.com"]
+  deadline_hours: 72
