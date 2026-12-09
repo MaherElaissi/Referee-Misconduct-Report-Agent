@@ -39,10 +39,22 @@ src/             application code (to come)
 tests/           tests; fixtures/gamesheets is gitignored (contains minors' data)
 ```
 
+## Development setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate                          # macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+pre-commit install                              # ruff + a hook that blocks gamesheets, PDFs and secrets
+copy .env.example .env                          # then fill in keys (T09-T12)
+copy config\leagues.example.yaml config\leagues.yaml   # then fill in (T01-T03)
+python scripts/check_config.py                  # checks leagues.yaml and that each form PDF is in forms/
+ruff check . && pytest
+```
+
 ## Working with the plan
 
 ```bash
-pip install pyyaml pypdf
 python scripts/build_roadmap.py                 # regenerate ROADMAP.md from docs/tasks.yaml
 python scripts/sync_issues.py OWNER/REPO        # create labels, milestones and issues (needs gh auth)
 python scripts/list_pdf_fields.py forms/asa_misconduct_2026.pdf

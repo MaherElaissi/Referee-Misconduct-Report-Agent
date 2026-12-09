@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "referee-report-agent"
+version = "0.1.0"
+description = "Telegram bot that turns a gamesheet photo into a referee-approved misconduct report PDF."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.7",
+    "pyyaml>=6",
+    "pypdf>=5",
+    "pypdfium2>=4",
+    "pillow>=10",
+    "python-telegram-bot>=22,<23",
+    "google-genai>=1",
+    "anthropic>=0.40",
+    "google-api-python-client>=2",
+    "google-auth-oauthlib>=1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "pre-commit>=3",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/referee_report_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]

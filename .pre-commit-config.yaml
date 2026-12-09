@@ -1,0 +1,15 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: no-gamesheets-or-secrets
+        name: block real gamesheets, PDFs and secrets
+        entry: files that may contain minors' data or secrets must not be committed
+        language: fail
+        files: (^\.env$|credentials\.json$|token\.json$|^data/|^tests/fixtures/gamesheets/|^config/leagues\.yaml$|\.pdf$)
+        exclude: ^tests/fixtures/sample_blank\.pdf$
