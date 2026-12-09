@@ -45,7 +45,7 @@ tests/           tests; fixtures/gamesheets is gitignored (contains minors' data
 pip install pyyaml pypdf
 python scripts/build_roadmap.py                 # regenerate ROADMAP.md from docs/tasks.yaml
 python scripts/sync_issues.py OWNER/REPO        # create labels, milestones and issues (needs gh auth)
-python scripts/list_pdf_fields.py forms/asa_misconduct_2023.pdf
+python scripts/list_pdf_fields.py forms/asa_misconduct_2026.pdf
 ```
 
 ## Privacy

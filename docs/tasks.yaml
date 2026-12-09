@@ -49,8 +49,8 @@ phases:
         title: "Download the ASA fillable misconduct PDF and list its field names"
         labels: [discovery, pdf]
         body: |
-          Source: https://albertasoccer.com/wp-content/uploads/MisconductReportMarch2023_FILLABLE.pdf
-          Run `python scripts/list_pdf_fields.py forms/asa_misconduct_2023.pdf` and save the output to `docs/asa-pdf-fields.md` (field names, types, checkbox export values).
+          Source: the 2026 fillable form (ASA-Misconduct-Report fillable 2026.pdf), saved as `forms/asa_misconduct_2026.pdf`.
+          Run `python scripts/list_pdf_fields.py forms/asa_misconduct_2026.pdf` and save the output to `docs/asa-pdf-fields.md` (field names, types, checkbox export values).
       - id: T07
         title: "Find the registration ID format for each league"
         labels: [discovery, validation]

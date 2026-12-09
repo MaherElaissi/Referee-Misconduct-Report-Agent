@@ -1,6 +1,6 @@
 """List the form fields of a fillable PDF (task T06).
 
-Usage: python scripts/list_pdf_fields.py forms/asa_misconduct_2023.pdf
+Usage: python scripts/list_pdf_fields.py forms/asa_misconduct_2026.pdf
 """
 
 import sys

@@ -8,19 +8,19 @@ referee:
 leagues:
   EMSA_COMMUNITY:
     display: "EMSA Community"
-    form: asa_misconduct_2023
+    form: asa_misconduct_2026
     to: ["TODO@example.com"]
     cc: []
     deadline_hours: 12          # "by the next morning" - confirm
   EMSA_PREMIER:
     display: "EMSA Premier"
-    form: asa_misconduct_2023
+    form: asa_misconduct_2026
     to: ["TODO@example.com"]
     cc: []
     deadline_hours: 12
   EDSA:
     display: "EDSA"
-    form: asa_misconduct_2023   # confirm
+    form: asa_misconduct_2026   # confirm
     to: ["TODO@example.com"]
     cc: []
     deadline_hours: 72          # confirm
