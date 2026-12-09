@@ -2,16 +2,20 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 from pypdf import PdfReader, PdfWriter
 
 from referee_report_agent.laws import SEND_OFF_PDF_CHECKBOX, SendOffReason
 from referee_report_agent.pdf import (
+    MAX_CONTINUATION_PAGES,
+    OVERFLOW_SIZE,
     NarrativeTooLong,
     _text_width,
     checked_boxes,
     fill,
-    fit_narrative,
+    layout_narrative,
+    preview,
     text_fields,
     wrap,
 )
@@ -90,15 +94,27 @@ def test_wrap_splits_a_word_longer_than_the_line():
     assert len(lines) > 1 and all(_text_width(line, 10) <= 100 for line in lines)
 
 
+SENTENCE = "The player kicked the opponent. "
+
+
 def test_short_narrative_keeps_the_forms_font_size():
-    assert fit_narrative("Short.", 542, 266)[2] == 12
+    box, overflow = layout_narrative("Short.", 542, 266)
+    assert box[2] == 12 and overflow == []
 
 
-def test_long_narrative_shrinks_then_fails():
-    medium = "The player kicked the opponent. " * 60
-    assert 8 <= fit_narrative(medium, 542, 266)[2] < 12
-    with pytest.raises(NarrativeTooLong):
-        fit_narrative("The player kicked the opponent. " * 400, 542, 266)
+def test_medium_narrative_shrinks_but_stays_in_the_box():
+    box, overflow = layout_narrative(SENTENCE * 60, 542, 266)
+    assert 8 <= box[2] < 12 and overflow == []
+
+
+def test_long_narrative_overflows_with_a_note_and_loses_nothing():
+    text = SENTENCE * 200
+    (box_text, _, size), overflow = layout_narrative(text, 542, 266, first_page=3)
+    assert size == OVERFLOW_SIZE
+    assert box_text.endswith("(continued on page 3)")
+    assert overflow
+    kept = box_text.removesuffix("(continued on page 3)")
+    assert " ".join([kept, *overflow]).split() == text.split()
 
 
 # --- the real form ---
@@ -125,9 +141,36 @@ def test_flattened_pdf_has_no_fields_and_shows_the_text():
 
 
 @needs_form
-def test_too_long_narrative_is_refused():
-    with pytest.raises(NarrativeTooLong):
-        fill(report(narrative="The player kicked the opponent. " * 400), FORM)
+def test_long_narrative_adds_continuation_pages_that_identify_the_report():
+    reader = PdfReader(BytesIO(fill(report(narrative=SENTENCE * 400), FORM)))
+    assert len(reader.pages) > 2
+    page3 = reader.pages[2].extract_text()
+    assert "narrative continued (page 3 of" in page3
+    assert "EDSA Game #1042" in page3 and "Test Player (AB123456)" in page3
+    assert "continued on page 3" in reader.pages[1].extract_text()
+
+
+@needs_form
+def test_special_characters_survive_on_continuation_pages():
+    narrative = SENTENCE * 300 + "He said “that’s (very) unfair” \\ twice."
+    reader = PdfReader(BytesIO(fill(report(narrative=narrative), FORM)))
+    assert "“that’s (very) unfair” \\ twice." in " ".join(reader.pages[-1].extract_text().split())
+
+
+@needs_form
+def test_absurdly_long_narrative_is_refused():
+    with pytest.raises(NarrativeTooLong, match=str(MAX_CONTINUATION_PAGES)):
+        fill(report(narrative=SENTENCE * 5000), FORM)
+
+
+@needs_form
+def test_preview_renders_each_page_as_png():
+    pngs = preview(fill(report(), FORM), width=600)
+    assert len(pngs) == 2
+    for png in pngs:
+        assert png.startswith(b"\x89PNG")
+        image = Image.open(BytesIO(png))
+        assert image.width == 600 and image.height > image.width
 
 
 def test_a_different_form_is_refused(tmp_path):

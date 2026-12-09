@@ -1,4 +1,4 @@
-"""Fill and flatten the ASA misconduct PDF from a confirmed report (tasks T21, T22).
+"""Fill and flatten the ASA misconduct PDF from a confirmed report (tasks T21-T24).
 
 Field names come from docs/asa-pdf-fields.md (2026 form). pypdf fills the fields and draws their appearance;
 PDFium (pypdfium2, the engine in Chrome) flattens, because pypdf's own flatten misplaces checkboxes on this form.
@@ -12,6 +12,7 @@ import pypdfium2
 import pypdfium2.raw as pdfium_c
 from pypdf import PdfReader, PdfWriter
 from pypdf._codecs.core_font_metrics import CORE_FONT_METRICS  # Adobe AFM widths; pypdf pinned <8
+from pypdf.generic import ContentStream, DictionaryObject, NameObject
 
 from .laws import SEND_OFF_PDF_CHECKBOX
 from .report import AfterDismissal, DismissedPerson, MisconductReport, Timing
@@ -24,8 +25,14 @@ _HELVETICA = CORE_FONT_METRICS["Helvetica"]
 _LEADING = (_HELVETICA.font_descriptor.bbox[3] - _HELVETICA.font_descriptor.bbox[1]) / 1000  # pypdf's line spacing
 
 
+OVERFLOW_SIZE = 10  # font size for the box and continuation pages when the narrative does not fit
+MAX_CONTINUATION_PAGES = 3
+PAGE_WIDTH, PAGE_HEIGHT = 612, 792  # US Letter, like the form
+PREVIEW_WIDTH = 1240  # px; sharp on a phone, well under Telegram's photo limits
+
+
 class NarrativeTooLong(ValueError):
-    """The narrative does not fit the form's box even at the smallest font size (continuation page: T23)."""
+    """The narrative needs more continuation pages than MAX_CONTINUATION_PAGES."""
 
 
 DISMISSED_CHECKBOX = {
@@ -90,17 +97,40 @@ def checked_boxes(report: MisconductReport) -> set[str]:
 def fill(report: MisconductReport, form: Path, *, flatten: bool = True) -> bytes:
     """Return the filled PDF. Flattened by default so the league cannot edit it and every viewer shows it."""
     writer = PdfWriter(clone_from=PdfReader(form))
+    form_pages = len(writer.pages)
     values: dict[str, str | tuple[str, str, float]] = {k: v for k, v in text_fields(report).items() if v}
     width, height = _field_size(writer, NARRATIVE_FIELD)
-    values[NARRATIVE_FIELD] = fit_narrative(report.narrative, width - NARRATIVE_PADDING, height)
-    for box in checked_boxes(report):
-        values[box] = CHECKED
+    box, overflow = layout_narrative(report.narrative, width - NARRATIVE_PADDING, height, first_page=form_pages + 1)
+    values[NARRATIVE_FIELD] = box
+    for box_name in checked_boxes(report):
+        values[box_name] = CHECKED
     _check_names(writer, values)
     writer.set_need_appearances_writer(False)  # we draw appearances; viewers must not redraw them differently
     writer.update_page_form_field_values(None, values, auto_regenerate=False)
+    pages = _paginate(overflow)
+    for index, lines in enumerate(pages):
+        page_number = form_pages + 1 + index
+        _add_continuation_page(writer, report, lines, page_number, form_pages + len(pages))
     out = BytesIO()
     writer.write(out)
     return _flatten(out.getvalue()) if flatten else out.getvalue()
+
+
+def preview(pdf: bytes, *, width: int = PREVIEW_WIDTH) -> list[bytes]:
+    """Render every page as a PNG, for the review screen in Telegram (T24)."""
+    document = pypdfium2.PdfDocument(pdf)
+    try:
+        images = []
+        for index in range(len(document)):
+            page = document[index]
+            bitmap = page.render(scale=width / page.get_width())
+            out = BytesIO()
+            bitmap.to_pil().convert("RGB").save(out, "PNG", optimize=True)
+            images.append(out.getvalue())
+            page.close()
+        return images
+    finally:
+        document.close()
 
 
 def _flatten(data: bytes) -> bytes:
@@ -120,13 +150,33 @@ def _flatten(data: bytes) -> bytes:
         pdf.close()
 
 
-def fit_narrative(text: str, width: float, height: float) -> tuple[str, str, float]:
-    """Wrap the narrative to the box, shrinking the font until it fits. Returns (text, font, size) for pypdf."""
+def layout_narrative(
+    text: str, width: float, height: float, *, first_page: int = 3
+) -> tuple[tuple[str, str, float], list[str]]:
+    """Fit the narrative into the form's box.
+
+    Returns the box value (text, font, size) for pypdf and the lines left over for continuation pages. The font
+    shrinks from the form's 12 pt down to 8 pt first; if that is not enough, the box is set at 10 pt, ends with
+    a "continued" note, and the rest overflows.
+    """
     for size in NARRATIVE_SIZES:
         lines = wrap(text, width, size)
-        if size + (len(lines) - 1) * _LEADING * size <= height:
-            return "\n".join(lines), "/Helv", size
-    raise NarrativeTooLong(f"narrative needs {len(lines)} lines at {size} pt; the box holds fewer")
+        if len(lines) <= _lines_that_fit(height, size):
+            return ("\n".join(lines), "/Helv", size), []
+    lines = wrap(text, width, OVERFLOW_SIZE)
+    keep = _lines_that_fit(height, OVERFLOW_SIZE) - 1  # one line for the note
+    note = f"(continued on page {first_page})"
+    return ("\n".join([*lines[:keep], note]), "/Helv", OVERFLOW_SIZE), _strip_blank_edges(lines[keep:])
+
+
+def _lines_that_fit(height: float, size: float) -> int:
+    return int((height - size) // (_LEADING * size)) + 1
+
+
+def _strip_blank_edges(lines: list[str]) -> list[str]:
+    while lines and not lines[0]:
+        lines = lines[1:]
+    return lines
 
 
 def wrap(text: str, width: float, size: float) -> list[str]:
@@ -155,6 +205,69 @@ def wrap(text: str, width: float, size: float) -> list[str]:
 def _text_width(text: str, size: float) -> float:
     widths = _HELVETICA.character_widths
     return sum(widths.get(char, widths["default"]) for char in text) * size / 1000
+
+
+# --- continuation pages (T23) ---
+
+_MARGIN_X = 35  # matches the form's narrative box, so overflow lines keep the same width
+_TOP = PAGE_HEIGHT - 42
+_BODY_TOP = _TOP - 46
+_BOTTOM = 40
+_BODY_LINES = int((_BODY_TOP - _BOTTOM) // (_LEADING * OVERFLOW_SIZE)) + 1
+
+
+def _paginate(lines: list[str]) -> list[list[str]]:
+    pages = [lines[i : i + _BODY_LINES] for i in range(0, len(lines), _BODY_LINES)]
+    if len(pages) > MAX_CONTINUATION_PAGES:
+        raise NarrativeTooLong(
+            f"narrative needs {len(pages)} continuation pages; the limit is {MAX_CONTINUATION_PAGES}. Shorten it."
+        )
+    return pages
+
+
+def _add_continuation_page(writer: PdfWriter, report: MisconductReport, lines: list[str], page: int, total: int):
+    """A plain page that repeats who/which game, so it can be matched to its report if it gets separated."""
+    game = text_fields(report)["League"]
+    subject = report.name + (f" ({report.id_or_position})" if report.id_or_position else "")
+    header = f"{game}   {report.match_date}   {report.home_team} vs {report.away_team}   Dismissed: {subject}"
+    title = f"Misconduct Report - narrative continued (page {page} of {total})"
+    leading = _LEADING * OVERFLOW_SIZE
+    ops = [
+        f"BT /F2 12 Tf {_MARGIN_X} {_TOP} Td ({_pdf_text(title)}) Tj ET",
+        f"BT /F1 9 Tf {_MARGIN_X} {_TOP - 16} Td ({_pdf_text(header)}) Tj ET",
+        f"0.5 w {_MARGIN_X} {_TOP - 26} m {PAGE_WIDTH - _MARGIN_X} {_TOP - 26} l S",
+        f"BT /F1 {OVERFLOW_SIZE} Tf {leading:.2f} TL {_MARGIN_X} {_BODY_TOP} Td",
+        *(f"({_pdf_text(line)}) Tj T*" for line in lines),
+        "ET",
+    ]
+    new_page = writer.add_blank_page(PAGE_WIDTH, PAGE_HEIGHT)
+    new_page[NameObject("/Resources")] = DictionaryObject(
+        {
+            NameObject("/Font"): DictionaryObject(
+                {NameObject("/F1"): _font("Helvetica"), NameObject("/F2"): _font("Helvetica-Bold")}
+            )
+        }
+    )
+    content = ContentStream(None, writer)
+    content.set_data("\n".join(ops).encode("latin-1"))
+    new_page.replace_contents(content)
+
+
+def _font(base: str) -> DictionaryObject:
+    return DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject(f"/{base}"),
+            NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+        }
+    )
+
+
+def _pdf_text(text: str) -> str:
+    """Encode for a WinAnsi string literal: curly quotes and accents survive; anything else becomes '?'."""
+    encoded = text.encode("cp1252", errors="replace").decode("latin-1")
+    return encoded.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def _field_size(writer: PdfWriter, name: str) -> tuple[float, float]:
