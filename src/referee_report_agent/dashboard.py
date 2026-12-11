@@ -176,6 +176,8 @@ def _result(s: dict) -> str:
     if s["status"] != Status.READ:
         return ""
     found = f"{s['players']} players, {s['cautions']} cautions, {s['send_offs']} send-offs"
+    if s["model"]:
+        found += f"<br><span class='muted small'>by {escape(s['model'])}</span>"
     if not s["doubtful"]:
         return f"{found}<br><span class='muted small'>No values to confirm</span>"
     paths = "<br>".join(escape(path) for path in s["doubtful"])

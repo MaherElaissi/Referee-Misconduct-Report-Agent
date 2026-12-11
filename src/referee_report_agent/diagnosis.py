@@ -39,9 +39,9 @@ class Issue:
 PROBLEMS: dict[str, Problem] = {
     # reading with Gemini
     "gemini_busy": Problem(
-        "Gemini is overloaded or too slow",
-        "Wait a few minutes and send the sheet again. If it lasts more than a day, set GEMINI_MODEL in .env to "
-        "another model, such as gemini-3.6-flash, and restart the bot.",
+        "Every Gemini model is overloaded or too slow",
+        "The main model and the fallbacks all failed. Wait a few minutes and send the sheet again. If it lasts more "
+        "than a day, add other models to GEMINI_FALLBACK_MODELS in .env and restart the bot.",
         "Gemini is busy right now, so I couldn't read the sheet. It is saved; send it again in a few minutes.",
     ),
     "gemini_quota": Problem(

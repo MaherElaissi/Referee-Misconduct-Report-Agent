@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     allowed_telegram_user_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
+    gemini_fallback_models: Annotated[list[str], NoDecode] = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
     anthropic_api_key: SecretStr | None = None
     gmail_credentials_file: Path = Path("credentials.json")
     gmail_token_file: Path = Path("token.json")
@@ -29,6 +30,14 @@ class Settings(BaseSettings):
         """Accept a comma-separated string such as "123, 456"."""
         if isinstance(value, str):
             return [int(part) for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("gemini_fallback_models", mode="before")
+    @classmethod
+    def _split_models(cls, value: object) -> object:
+        """Accept a comma-separated string, tried in order. Empty means no fallback."""
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
         return value
 
 

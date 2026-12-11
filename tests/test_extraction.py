@@ -50,10 +50,10 @@ def answer(**send_off) -> dict:
     }
 
 
-def read(handler, model="gemini-3.8-flash"):
+def read(handler, *models):
     """Run GeminiReader against `handler(request) -> httpx.Response`."""
     options = types.HttpOptions(httpx_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    reader = GeminiReader(genai.Client(api_key="fake", http_options=options), model)
+    reader = GeminiReader(genai.Client(api_key="fake", http_options=options), models or ["gemini-3.8-flash"])
     return asyncio.run(reader.read(PAGES))
 
 
@@ -170,9 +170,65 @@ def test_network_failure_is_an_extraction_error():
 
 def test_network_failure_through_the_sdks_own_transport():
     options = types.HttpOptions(base_url="http://127.0.0.1:9", timeout=3000)  # nothing listens on port 9
-    reader = GeminiReader(genai.Client(api_key="fake", http_options=options), "gemini-3.8-flash")
+    reader = GeminiReader(genai.Client(api_key="fake", http_options=options), ["gemini-3.8-flash"])
     with pytest.raises(ExtractionError, match="could not reach Gemini"):
         asyncio.run(reader.read(PAGES))
+
+
+# --- fallback models ---
+
+
+def by_model(**outcomes):
+    """A handler that answers by model name (a = first, b = second), and the list of models asked."""
+    asked = []
+
+    def handler(request):
+        model = request.url.path.rpartition("/")[2].partition(":")[0]
+        asked.append(model)
+        outcome = outcomes[model]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    return handler, asked
+
+
+def failure(code: int) -> httpx.Response:
+    return httpx.Response(code, json={"error": {"code": code, "message": "no", "status": f"E{code}"}})
+
+
+@pytest.mark.parametrize("first", [failure(503), failure(504), failure(429), failure(404), httpx.ReadTimeout("slow")])
+def test_falls_back_to_the_next_model(first):
+    handler, asked = by_model(a=first, b=reply(json.dumps(answer())))
+    result = read(handler, "a", "b")
+    assert asked == ["a", "b"]  # one attempt each, no retries of the overloaded model
+    assert result.fallback and result.usage.model == "b"
+
+
+def test_fallback_is_not_used_when_the_first_model_works():
+    handler, asked = by_model(a=reply(json.dumps(answer())))
+    assert not read(handler, "a", "b").fallback
+    assert asked == ["a"]
+
+
+def test_fallback_cannot_help_with_a_bad_key():
+    handler, asked = by_model(a=failure(403))
+    with pytest.raises(ExtractionError) as error:
+        read(handler, "a", "b")
+    assert error.value.problem == "gemini_key" and asked == ["a"]
+
+
+def test_every_model_failing_names_them_all():
+    handler, _ = by_model(a=failure(503), b=failure(429))
+    with pytest.raises(ExtractionError, match="a: Gemini returned 503 E503; b: Gemini returned 429 E429") as error:
+        read(handler, "a", "b", "a")
+    assert error.value.problem == "gemini_busy"
+
+
+def test_fallback_models_come_from_a_comma_separated_setting():
+    assert Settings(_env_file=None, gemini_fallback_models="x, y,").gemini_fallback_models == ["x", "y"]
+    assert Settings(_env_file=None, gemini_fallback_models="").gemini_fallback_models == []
+    assert Settings(_env_file=None).gemini_fallback_models
 
 
 # --- cost and settings ---

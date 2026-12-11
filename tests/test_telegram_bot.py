@@ -133,6 +133,11 @@ def test_sheet_is_read_and_described(tmp_path, store):
     assert "away #9 Testy McTestface ❓, ID ❓, minute ❓, reason: Violent conduct" in replies(update)
 
 
+def test_reply_says_when_a_fallback_model_read_the_sheet():
+    assert "gemini-x read this" in bot.describe(Gamesheet(), fallback_model="gemini-x")
+    assert "read this" not in bot.describe(Gamesheet())
+
+
 def test_failed_reading_keeps_the_saved_sheet(tmp_path, store):
     reader = SimpleNamespace(read=AsyncMock(side_effect=ExtractionError("gemini_busy", "Gemini returned 503")))
     update, ctx = fake_update(document=attachment(jpeg(), file_name="a.jpg")), context()

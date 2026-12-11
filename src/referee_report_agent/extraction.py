@@ -6,7 +6,8 @@ error message, because gamesheets name minors; logs carry token counts and cost 
 
 import json
 import logging
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 import httpx
@@ -22,8 +23,9 @@ from .settings import Settings
 
 log = logging.getLogger(__name__)
 
-TIMEOUT_MS = 120_000
-ATTEMPTS = 3  # the SDK retries timeouts, rate limits and server errors
+TIMEOUT_MS = 60_000  # then the next model gets its turn
+LAST_TIMEOUT_MS = 120_000  # nothing left to fall back to, so be patient
+FALL_BACK_ON = {"gemini_busy", "gemini_quota", "gemini_model"}  # limits are per model; a bad key is not
 NETWORK_ERRORS = (httpx.HTTPError, httpx2.HTTPError)  # google-genai prefers httpx2 and can fall back to httpx
 TIMEOUTS = (httpx.TimeoutException, httpx2.TimeoutException)
 
@@ -31,6 +33,7 @@ TIMEOUTS = (httpx.TimeoutException, httpx2.TimeoutException)
 # Source: https://ai.google.dev/gemini-api/docs/pricing, checked 2026-12-10.
 PRICES: dict[str, list[tuple[date, float, float]]] = {
     "gemini-3.8-flash": [(date.min, 0.75, 3.75), (date(2027, 1, 1), 1.50, 7.50)],
+    "gemini-3.5-flash-lite": [(date.min, 0.30, 2.50)],
     "gemini-3.6-flash": [(date.min, 0.75, 3.75), (date(2027, 1, 1), 1.50, 7.50)],
 }
 
@@ -95,32 +98,56 @@ class Usage:
 class Extraction:
     gamesheet: Gamesheet
     usage: Usage
+    fallback: bool = False  # a fallback model read it
 
 
 class GeminiReader:
-    def __init__(self, client: genai.Client, model: str):
+    """Tries `models` in order, moving on when one is overloaded, too slow, over its limit or gone."""
+
+    def __init__(self, client: genai.Client, models: Sequence[str]):
         self._client = client
-        self._model = model
+        self._models = list(dict.fromkeys(models))  # drops a fallback that repeats the main model
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "GeminiReader | None":
         """None when no API key is configured."""
         if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value():
             return None
-        options = types.HttpOptions(timeout=TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=ATTEMPTS))
-        client = genai.Client(api_key=settings.gemini_api_key.get_secret_value(), http_options=options)
-        return cls(client, settings.gemini_model)
+        client = genai.Client(api_key=settings.gemini_api_key.get_secret_value())
+        return cls(client, [settings.gemini_model, *settings.gemini_fallback_models])
 
     async def read(self, pages: list[PreparedImage]) -> Extraction:
+        failures: list[tuple[str, ExtractionError]] = []
+        for model in self._models:
+            last = model == self._models[-1]
+            try:
+                extraction = await self._read_with(model, pages, LAST_TIMEOUT_MS if last else TIMEOUT_MS)
+            except ExtractionError as e:
+                if e.problem not in FALL_BACK_ON:
+                    raise
+                failures.append((model, e))
+                log.warning("%s failed (%s)%s", model, e, "" if last else ", trying the next model")
+            else:
+                return replace(extraction, fallback=bool(failures))
+
+        problems = [e.problem for _, e in failures]
+        problem = "gemini_busy" if "gemini_busy" in problems else problems[0]
+        raise ExtractionError(problem, "; ".join(f"{model}: {e}" for model, e in failures))
+
+    async def _read_with(self, model: str, pages: list[PreparedImage], timeout_ms: int) -> Extraction:
         try:
             response = await self._client.aio.models.generate_content(
-                model=self._model,
+                model=model,
                 contents=[types.Part.from_bytes(data=page.data, mime_type=page.mime_type) for page in pages],
                 config=types.GenerateContentConfig(
                     system_instruction=PROMPT,
                     response_mime_type="application/json",
                     response_json_schema=response_schema(),
                     media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
+                    # One attempt per model: the next model is a better bet than the same overloaded one.
+                    http_options=types.HttpOptions(
+                        timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)
+                    ),
                 ),
             )
         except errors.APIError as e:
@@ -129,7 +156,7 @@ class GeminiReader:
             problem = "gemini_busy" if isinstance(e, TIMEOUTS) else "network"
             raise ExtractionError(problem, f"could not reach Gemini: {type(e).__name__}") from e
 
-        usage = _usage(self._model, response.usage_metadata)
+        usage = _usage(model, response.usage_metadata)
         cost = "unknown" if usage.cost_usd is None else f"US${usage.cost_usd:.4f}"
         log.info(
             "read gamesheet: model=%s pages=%d input_tokens=%d output_tokens=%d cost=%s",

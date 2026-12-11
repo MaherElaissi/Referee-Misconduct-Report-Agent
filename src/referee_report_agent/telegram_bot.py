@@ -166,7 +166,7 @@ def receive_sheet(uploads_dir: Path, activity: ActivityStore, reader: GeminiRead
             return
         sheet, usage = extraction.gamesheet, extraction.usage
         context.user_data[SHEET_KEY]["gamesheet"] = sheet
-        await message.reply_text(describe(sheet))
+        await message.reply_text(describe(sheet, fallback_model=usage.model if extraction.fallback else None))
         activity.update(
             sheet_id,
             status=Status.READ,
@@ -202,13 +202,13 @@ def summary(pages: list[PreparedImage], compressed: bool, *, will_read: bool) ->
     if compressed or any(page.low_resolution for page in pages):
         lines.append(RESEND_AS_FILE)
     if will_read:
-        lines.append("Reading it now, this can take up to a minute…")
+        lines.append("Reading it now, this can take a few minutes when Gemini is busy…")
     else:
         lines.append("I've saved it, but I can't read it: GEMINI_API_KEY is not set in .env.")
     return "\n\n".join(lines)
 
 
-def describe(sheet: Gamesheet) -> str:
+def describe(sheet: Gamesheet, fallback_model: str | None = None) -> str:
     """What the AI read, as plain text. "❓" marks anything the referee will have to confirm."""
     match = sheet.match
     lines = [
@@ -225,6 +225,8 @@ def describe(sheet: Gamesheet) -> str:
         )
     if not sheet.send_offs:
         lines.append("I found no send-off on this sheet.")
+    if fallback_model:
+        lines.append(f"⚠️ The main AI model was busy, so {fallback_model} read this. Check it extra carefully.")
     lines.append("❓ = not sure or not on the sheet. Please check everything against the sheet.")
     return "\n".join(lines)
 
