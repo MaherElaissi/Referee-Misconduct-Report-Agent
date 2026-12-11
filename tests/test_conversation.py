@@ -109,7 +109,6 @@ ANSWERS = {
     "abused": ("no",),
     "match_end": ("completed",),
     "officials_ok": (OK,),
-    "witness": (SKIP,),
 }
 
 
@@ -326,3 +325,14 @@ def test_draft_survives_a_restart(tmp_path):
 def test_unusable_draft_is_ignored(tmp_path):
     (tmp_path / "1.json").write_text('{"answers": 5}', encoding="utf-8")
     assert DraftStore(tmp_path).load(1) is None
+
+
+def test_a_draft_saved_before_the_witness_question_was_removed():
+    """That question asked for a statement from another official; old drafts may still be editing it."""
+    interview, draft = Interview(CONFIG), Draft(sheet=sheet())
+    draft.editing = "witness"
+    draft.answers["witness"] = "AR1 saw it."
+    assert interview.current(draft).key != "witness"
+    assert draft.editing is None
+    assert interview.press(draft, REVIEW, EDIT_FIELD + "witness")  # an old button is refused, not a crash
+    assert draft.editing is None

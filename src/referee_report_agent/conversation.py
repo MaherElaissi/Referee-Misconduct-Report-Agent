@@ -337,13 +337,6 @@ QUESTIONS: list[Question] = [
     Question("assistant_referee_2", "Assistant referee 2", "Who was assistant referee 2?", _never, optional=True),
     Question("fourth_official", "4th official", "Who was the 4th official?", _never, optional=True),
     Question("officials_ok", "Match officials", "Are the match officials right?", card=OFFICIALS_CARD),
-    Question(
-        "witness",
-        "Statement from another official",
-        "Did an assistant or the 4th official see it? Type their statement, or skip.",
-        optional=True,
-        long=True,
-    ),
 ]
 BY_KEY = {question.key: question for question in QUESTIONS}
 
@@ -443,6 +436,8 @@ class Interview:
             return Prompt(APPROVED, "Is there another dismissal to report from this game?", buttons)
         if d.editing == EDIT_MENU:
             return self._edit_menu(d)
+        if d.editing and d.editing not in BY_KEY:  # a draft saved before that question was removed
+            d.editing, d.picked = None, []
         question = BY_KEY[d.editing] if d.editing else self._next_question(d)
         return self._ask(d, question) if question else self._review(d)
 
@@ -625,6 +620,8 @@ class Interview:
         d.editing, d.picked = None, []
 
     def _start_editing(self, d: Draft, key: str) -> None:
+        if key not in BY_KEY:  # a button from before that question was removed
+            return
         if BY_KEY[key].card:
             d.answers.pop(key, None)  # its turn comes round again
             d.editing = None
@@ -694,8 +691,6 @@ class Interview:
             parts.append(f"The match was abandoned in minute {given('abandoned_minute')}.")
         else:
             parts.append("The match was completed.")
-        if given("witness"):
-            parts.append(f"Statement from another match official: {given('witness')}")
         return "\n".join(parts)
 
     def routes(self, d: Draft) -> list[Route]:

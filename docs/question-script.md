@@ -47,8 +47,7 @@ The bot asks only what the gamesheet cannot answer, one question at a time, with
 | # | Question | Answer type | Asked when | Report field |
 | --- | --- | --- | --- | --- |
 | E1 | Assistant referees and 4th official? | Confirm saved names / Edit | Always | Officials |
-| E2 | Any AR witness statement to attach? | Yes / No + text | Optional | Narrative |
-| E3 | Here's the report. Send, Edit or Cancel? | Buttons | Always, last | Signature (typed name), send |
+| E2 | Here's the report. Send, Edit or Cancel? | Buttons | Always, last | Signature (typed name), send |
 
 ## As built
 
