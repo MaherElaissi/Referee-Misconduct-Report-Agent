@@ -56,6 +56,7 @@ The bot asks only what the gamesheet cannot answer, one question at a time, with
 - A2 to A4 are one card with a button to change each field. Only a missing date, team, game number, age group or division is asked separately.
 - B1 and B2: the red cards found on the sheet are offered first. A name or ID missing from the card entry is looked up on the roster by jersey number, and the referee confirms it.
 - C3 has the nine reasons on the 2026 form. "Other team-official offence" is only offered for non-players.
+- C5 offers a ready-made description when `config/narrative_templates.yaml` has one for the chosen reason (boarding so far). The teams, and the minute or how the contact was judged, are filled in; the referee taps "Use this text" or types their own. A template that uses `{contact}` first asks: careless, reckless or serious foul play.
 - D1 and D2 use the form's four choices, and more than one can be ticked. Details are asked for further misconduct or coming back at the end.
 - E3 has a separate button to get the PDF without emailing it.
 - After a report is approved, another dismissal from the same game can be reported without repeating the match details.

@@ -4,7 +4,8 @@ Nothing here knows about Telegram. An `Interview` looks at a `Draft` and says wh
 and passes the answer back. There is no stored position: the next question is always the first one in `QUESTIONS`
 that applies and has no answer yet, so editing an answer simply re-asks whatever that change makes necessary.
 
-The narrative is put together from the referee's own words and choices. Nothing is rephrased or added.
+The narrative is put together from the referee's own words and choices. Nothing is rephrased or added. A ready-made
+description (config/narrative_templates.yaml) is the referee's own wording too, and is used only when they tap it.
 """
 
 import logging
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .laws import CAUTION_LABELS, SEND_OFF_LABELS, CautionReason, SendOffReason
 from .leagues import LeagueConfig, Route
 from .models import Gamesheet, Player, Reading, SendOff, Team
+from .narrative_templates import Templates, load_templates, placeholders
 from .pdf import text_fields, unprintable
 from .report import AfterDismissal, DismissedPerson, MisconductReport, Timing
 
@@ -156,6 +158,19 @@ def _reasons(i: "Interview", d: Draft) -> Options:
     return options
 
 
+def _template_asks(name: str):
+    """The ready-made description for the chosen reason needs this detail."""
+
+    def applies(i: "Interview", d: Draft) -> bool:
+        template = i.templates.get(d.answers.get("reason"))  # type: ignore[arg-type]
+        return template is not None and name in placeholders(template)
+
+    return applies
+
+
+CONTACT = {"careless": "careless", "reckless": "reckless", "serious_foul_play": "serious foul play"}
+
+
 def _fixed(*options: tuple[str, str]):
     return lambda i, d: list(options)
 
@@ -261,6 +276,17 @@ QUESTIONS: list[Question] = [
         lambda i, d: _labels(CAUTION_LABELS),
     ),
     Question(
+        "contact",
+        "How the contact was judged",
+        "How would you judge the contact?",
+        _template_asks("contact"),
+        lambda i, d: [
+            ("careless", "Careless"),
+            ("reckless", "Reckless"),
+            ("serious_foul_play", "Serious foul play (excessive force)"),
+        ],
+    ),
+    Question(
         "description",
         "What happened",
         "Describe what happened in 2-3 sentences. Your text goes into the report exactly as you write it.",
@@ -346,9 +372,15 @@ _KEPT_FOR_NEXT_PERSON |= set(OFFICIALS_CARD)
 
 
 class Interview:
-    def __init__(self, config: LeagueConfig, can_email: Callable[[], bool] = lambda: False):
+    def __init__(
+        self,
+        config: LeagueConfig,
+        can_email: Callable[[], bool] = lambda: False,
+        templates: Templates | None = None,
+    ):
         self.config = config
         self._can_email = can_email
+        self.templates = load_templates() if templates is None else templates
 
     # --- what is known ---
 
@@ -465,6 +497,12 @@ class Interview:
                 buttons.append(("Done", DONE))
         elif suggestion:
             buttons.append((f"📄 {suggestion} (from the sheet)", USE))
+        elif q.key == "description" and (ready := self.ready_description(d)):
+            text = (
+                f"{text}\n\nReady-made description for this reason:\n\n{ready}\n\n"
+                'Tap "Use this text", or type your own. To change a few words, copy it, edit it and send it.'
+            )
+            buttons.append(("✅ Use this text", USE))
         if q.optional:
             buttons.append(("Skip", SKIP))
         if d.editing:
@@ -571,6 +609,9 @@ class Interview:
             d.approved, d.sent_to = False, []
         elif value.startswith(EDIT_FIELD):
             self._start_editing(d, value.removeprefix(EDIT_FIELD))
+        elif value == USE and key == "description":
+            ready = self.ready_description(d)
+            return self._accept(d, key, ready) if ready else "That text is no longer available. Please type it."
         elif value == USE:
             return self._accept(d, key, str(self._reading(d, key).value))
         elif value == DONE:
@@ -661,6 +702,24 @@ class Interview:
             narrative=self.narrative(d),
             prepared_by=self.config.referee.name,
         )
+
+    def ready_description(self, d: Draft) -> str | None:
+        """The template for the chosen reason, filled in; None when there is none or a detail is unknown."""
+        template = self.templates.get(d.answers.get("reason"))  # type: ignore[arg-type]
+        if template is None:
+            return None
+        side = self.known(d, "team")
+        other = {"home": "away", "away": "home"}.get(str(side))
+        values = {
+            "team": self.known(d, f"{side}_team") if other else None,
+            "opponent": self.known(d, f"{other}_team") if other else None,
+            "minute": d.answers.get("minute") if BY_KEY["minute"].applies(self, d) else None,
+            "contact": CONTACT.get(str(d.answers.get("contact"))),
+        }
+        needed = placeholders(template)
+        if any(not values[name] for name in needed):
+            return None
+        return template.format(**{name: values[name] for name in needed})
 
     def narrative(self, d: Draft) -> str:
         def given(key: str) -> str:

@@ -1,0 +1,22 @@
+# Ready-made descriptions, one per red-card reason, offered when the bot asks "Describe what happened".
+# The referee sees the filled-in text and taps "Use this text", or types their own instead.
+#
+# Keys are the send-off reasons: serious_foul_play, violent_conduct, biting_or_spitting, dogso_handball,
+# dogso_free_kick_offence, offensive_language_or_actions, second_caution, boarding, other_team_official_offence.
+#
+# Placeholders, filled in from the report:
+#   {team}      the dismissed person's team
+#   {opponent}  the other team
+#   {minute}    the minute of the incident (the template is not offered when there is no minute)
+#   {contact}   careless, reckless or serious foul play: the bot asks for it when a template uses it
+#
+# This file holds no personal data, so it is committed. Restart the bot after changing it.
+
+boarding: >-
+  A player from {team} attempted to challenge for the ball while an opponent was in possession.
+  During the challenge, the {team} player made contact with the opponent, causing the opponent to hit the boards.
+
+  Although the contact was deemed {contact}, the incident met the definition of boarding under Rule 12 of the
+  Rules of Indoor Soccer. The {team} player was shown a red card and sent off for boarding.
+
+  Play was restarted with a direct free kick in favour of {opponent}.

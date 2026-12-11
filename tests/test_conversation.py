@@ -21,6 +21,7 @@ from referee_report_agent.conversation import (
 from referee_report_agent.laws import CautionReason, SendOffReason
 from referee_report_agent.leagues import LeagueConfig
 from referee_report_agent.models import Caution, Confidence, Gamesheet, MatchDetails, Player, Reading, SendOff, Team
+from referee_report_agent.narrative_templates import load_templates, parse_templates
 from referee_report_agent.report import AfterDismissal, DismissedPerson, Timing
 
 CONFIG = LeagueConfig.model_validate(
@@ -336,3 +337,73 @@ def test_a_draft_saved_before_the_witness_question_was_removed():
     assert draft.editing is None
     assert interview.press(draft, REVIEW, EDIT_FIELD + "witness")  # an old button is refused, not a crash
     assert draft.editing is None
+
+
+# --- ready-made descriptions ---
+
+BOARDING = {**ANSWERS, "reason": ("boarding",), "contact": ("reckless",)}
+
+
+def test_boarding_offers_the_ready_made_description():
+    chat = Chat(sheet())  # the real config/narrative_templates.yaml
+    asked = chat.run(BOARDING, until="description")
+    assert asked[-1] == "contact"
+    prompt = chat.prompt
+    assert ("✅ Use this text", USE) in prompt.buttons
+    assert "A player from Testers FC attempted to challenge" in prompt.text
+    assert "the contact was deemed reckless" in prompt.text
+    assert "direct free kick in favour of Mockton United." in prompt.text
+    chat.press(USE)
+    chat.run(BOARDING)
+    narrative = chat.interview.report(chat.draft).narrative
+    assert "The Testers FC player was shown a red card and sent off for boarding." in narrative
+    assert "{" not in narrative
+
+
+def test_the_referee_can_type_their_own_instead():
+    chat = Chat(sheet())
+    chat.run(BOARDING, until="description")
+    chat.write("The away player was pushed into the boards from behind, with force, near the bench.")
+    chat.run(BOARDING)
+    assert "pushed into the boards" in chat.interview.report(chat.draft).narrative
+
+
+def test_no_template_for_this_reason_means_no_button():
+    chat = Chat(sheet())
+    chat.run(ANSWERS, until="description")
+    assert chat.prompt.buttons == [] and "Ready-made" not in chat.prompt.text
+
+
+def test_away_player_and_minute_placeholder():
+    templates = {SendOffReason.VIOLENT_CONDUCT: "In minute {minute}, a {team} player struck a {opponent} player."}
+    away_card = SendOff(player=player("9", team=Team.AWAY), minute=sure(63), reason=sure(SendOffReason.VIOLENT_CONDUCT))
+    chat = Chat(sheet(send_offs=[away_card], players=[player("9", "Max Mustermann", "654321", team=Team.AWAY)]))
+    chat.interview = Interview(CONFIG, templates=templates)
+    chat.run(ANSWERS, until="description")
+    assert "In minute 63, a Mockton United player struck a Testers FC player." in chat.prompt.text
+
+
+def test_template_is_not_offered_when_a_detail_is_unknown():
+    templates = {SendOffReason.VIOLENT_CONDUCT: "In minute {minute}, a {team} player struck someone."}
+    chat = Chat(sheet())
+    chat.interview = Interview(CONFIG, templates=templates)
+    chat.run({**ANSWERS, "timing": ("half_time",)}, until="description")  # no minute at half-time
+    assert chat.prompt.buttons == []
+
+
+@pytest.mark.parametrize(
+    ("data", "problem"),
+    [
+        ({"bording": "text"}, "unknown reason 'bording'"),
+        ({"boarding": "A {team} player and {referee}."}, "allowed are"),
+        ({"boarding": "A {team player."}, "stray brace"),
+        ({"boarding": "  "}, "is empty"),
+    ],
+)
+def test_mistakes_in_the_templates_file_are_explained(data, problem):
+    with pytest.raises(ValueError, match=problem):
+        parse_templates(data)
+
+
+def test_the_real_templates_file_is_valid():
+    assert SendOffReason.BOARDING in load_templates()
