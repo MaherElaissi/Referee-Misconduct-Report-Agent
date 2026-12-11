@@ -1,5 +1,5 @@
 @echo off
-rem Starts the Telegram bot. Double-click it, or use the desktop shortcut; close the window to stop the bot.
+rem Starts the bot, and opens the dashboard. ------------
 title Referee Report Bot
 cd /d "%~dp0.."
 
@@ -9,6 +9,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
+start "" /min cmd /c ""%~dp0start_dashboard.cmd""
 echo Starting the bot. Keep this window open; press Ctrl+C or close it to stop.
 echo.
 ".venv\Scripts\python.exe" -X utf8 -m referee_report_agent
