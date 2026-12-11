@@ -5,6 +5,7 @@ PDFium (pypdfium2, the engine in Chrome) flattens, because pypdf's own flatten m
 AGPL libraries such as PyMuPDF are avoided on purpose.
 """
 
+import logging
 from io import BytesIO
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from pypdf.generic import ContentStream, DictionaryObject, NameObject
 
 from .laws import SEND_OFF_PDF_CHECKBOX
 from .report import AfterDismissal, DismissedPerson, MisconductReport, Timing
+
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # its warnings quote the text, which must not be logged
 
 CHECKED = "/Yes"
 NARRATIVE_FIELD = "Text1"
@@ -51,6 +54,11 @@ AFTER_DISMISSAL_CHECKBOX = {
     AfterDismissal.FURTHER_MISCONDUCT: "Check Box18",
     AfterDismissal.RETURNED_AT_END: "Check Box19",
 }
+
+
+def unprintable(text: str) -> str:
+    """The characters the form's font does not have, such as emoji or ł. They would come out as "?"."""
+    return "".join(dict.fromkeys(c for c in text if c not in "\n\t" and not c.encode("cp1252", "ignore")))
 
 
 def text_fields(report: MisconductReport) -> dict[str, str]:

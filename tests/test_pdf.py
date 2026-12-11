@@ -1,3 +1,4 @@
+import logging
 from io import BytesIO
 from pathlib import Path
 
@@ -180,3 +181,7 @@ def test_a_different_form_is_refused(tmp_path):
     writer.write(other)
     with pytest.raises(ValueError, match="no field"):
         fill(report(), other)
+
+
+def test_pdf_library_never_logs_the_narrative():
+    assert not logging.getLogger("pypdf.generic").isEnabledFor(logging.WARNING)

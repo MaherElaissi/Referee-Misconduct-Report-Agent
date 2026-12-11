@@ -18,7 +18,7 @@ RECENT_LOG = timedelta(minutes=2)  # polling errors older than this have recover
 
 
 class Severity(StrEnum):
-    BLOCKING = "blocking"  # sheets cannot be read until this is fixed
+    BLOCKING = "blocking"  # sheets cannot be read, or reports cannot be sent, until this is fixed
     WARNING = "warning"
 
 
@@ -124,6 +124,39 @@ PROBLEMS: dict[str, Problem] = {
         "The league settings are not usable",
         "Correct config/leagues.yaml, then run: python scripts/check_config.py",
     ),
+    "test_mode": Problem(
+        "Test mode: reports go to your test address, not to the leagues",
+        "This is fine while testing. Before a real report, delete the test_recipient line in config/leagues.yaml "
+        "and restart the bot.",
+    ),
+    # email
+    "no_gmail": Problem(
+        "Gmail is not connected, so the bot cannot email reports",
+        "Follow docs/gmail-setup.md once. Until then the bot gives you the PDF to send yourself.",
+    ),
+    "gmail_signin": Problem(
+        "The Gmail sign-in is missing or has expired",
+        "Double-click scripts\\connect_gmail.cmd in the project folder and sign in, then tap Send again. If it expires "
+        "every 7 days, see docs/gmail-setup.md.",
+        "I couldn't email the report: the Gmail sign-in has expired or is missing. Sign in again (the dashboard says "
+        "how), then tap Send again. Your report is saved.",
+    ),
+    "gmail_network": Problem(
+        "The bot could not reach Gmail",
+        "Check this computer's internet connection, then tap Send again.",
+        "I couldn't reach Gmail, so the report was not emailed. Tap Send again in a moment.",
+    ),
+    "gmail_error": Problem(
+        "Gmail refused the email",
+        "Tap Send again. If it repeats, check that the Gmail API is enabled (docs/gmail-setup.md, step 2).",
+        "Gmail refused the email, so the report was not sent. The dashboard says what to check.",
+    ),
+    "mail_unsure": Problem(
+        "It is not certain that the last report was emailed",
+        "Look in your Gmail Sent folder. Only tap Send again if the report is not there.",
+        "⚠️ The connection dropped while sending, so I don't know if the email went out. Look in your Gmail Sent "
+        "folder, and only tap Send again if it is not there.",
+    ),
     "form_missing": Problem("A league's report form is missing", "Put the form PDF named here in the forms folder."),
 }
 
@@ -143,7 +176,7 @@ def bot_running(store: ActivityStore, at: datetime | None = None) -> bool:
 def open_issues(store: ActivityStore, settings: Settings | ValidationError, at: datetime | None = None) -> list[Issue]:
     """Everything that needs attention now, blocking issues first. A reading problem closes once a sheet is read."""
     at = at or datetime.now(UTC)
-    issues = [*_bot_issues(store, at), *_config_issues(settings), *_sheet_issues(store)]
+    issues = [*_bot_issues(store, at), *_config_issues(settings), *_sheet_issues(store), *_mail_issues(store)]
     return sorted(issues, key=lambda issue: issue.severity is not Severity.BLOCKING)
 
 
@@ -188,6 +221,8 @@ def _config_issues(settings: Settings | ValidationError) -> Iterator[Issue]:
         yield _blocking("no_users")
     if not _is_set(settings.gemini_api_key):
         yield _blocking("no_gemini_key")
+    if not settings.gmail_token_file.exists():
+        yield _warning("no_gmail")
     try:
         config = load_leagues(settings.leagues_file)
     except FileNotFoundError:
@@ -196,10 +231,19 @@ def _config_issues(settings: Settings | ValidationError) -> Iterator[Issue]:
     except Exception as e:
         yield _warning("leagues", type(e).__name__)
         return
+    if config.test_recipient:
+        yield _warning("test_mode")
     missing = {config.form_path(key, settings.forms_dir).name for key in config.leagues}
     missing = sorted(name for name in missing if not (settings.forms_dir / name).exists())
     if missing:
         yield _warning("form_missing", ", ".join(missing))
+
+
+def _mail_issues(store: ActivityStore) -> Iterator[Issue]:
+    """The last attempt to email a report, until one succeeds."""
+    code = store.state("mail_problem")
+    if code in PROBLEMS:
+        yield _blocking(code)
 
 
 def _is_set(secret: SecretStr | None) -> bool:

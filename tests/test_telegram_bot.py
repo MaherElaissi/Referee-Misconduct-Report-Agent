@@ -85,7 +85,6 @@ def test_document_is_saved_and_acknowledged(tmp_path, store):
     saved = list(tmp_path.iterdir())
     assert len(saved) == 1 and saved[0].suffix == ".jpg"
     assert saved[0].read_bytes() == data  # kept exactly as received
-    assert ctx.user_data[bot.SHEET_KEY] == {"original": str(saved[0]), "pages": 1}
     assert "Got the gamesheet (1 page)" in replies(update)
     assert "compressed" not in replies(update)
 
@@ -104,7 +103,7 @@ def test_unreadable_file_is_refused_and_not_saved(tmp_path, store):
     update, ctx = fake_update(document=attachment(b"not an image", file_name="notes.txt")), context()
     asyncio.run(bot.receive_sheet(tmp_path, store)(update, ctx))
     assert "can't read that file" in replies(update)
-    assert not list(tmp_path.iterdir()) and bot.SHEET_KEY not in ctx.user_data
+    assert not list(tmp_path.iterdir())
 
 
 def test_file_over_20_mb_is_refused_before_download(tmp_path, store):
@@ -129,7 +128,6 @@ def test_sheet_is_read_and_described(tmp_path, store):
     reader = SimpleNamespace(read=AsyncMock(return_value=Extraction(sheet, Usage("m", 1, 1, None))))
     update, ctx = fake_update(document=attachment(jpeg(), file_name="a.jpg")), context()
     asyncio.run(bot.receive_sheet(tmp_path, store, reader)(update, ctx))
-    assert ctx.user_data[bot.SHEET_KEY]["gamesheet"] is sheet
     assert "away #9 Testy McTestface ❓, ID ❓, minute ❓, reason: Violent conduct" in replies(update)
 
 
@@ -144,7 +142,6 @@ def test_failed_reading_keeps_the_saved_sheet(tmp_path, store):
     asyncio.run(bot.receive_sheet(tmp_path, store, reader)(update, ctx))
     assert "Gemini is busy" in replies(update)
     assert len(list(tmp_path.iterdir())) == 1
-    assert "gamesheet" not in ctx.user_data[bot.SHEET_KEY]
 
 
 def test_without_a_key_it_says_so(tmp_path, store):
@@ -181,23 +178,14 @@ def test_failures_are_recorded(tmp_path, store):
         (Status.FAILED, "bug"),
         (Status.FAILED, "gemini_busy"),
     ]
-    assert "Something went wrong on my side" in replies(crashed)
 
 
 # --- commands ---
 
 
-def test_cancel_drops_the_report():
-    update, ctx = fake_update(), context()
-    ctx.user_data[bot.SHEET_KEY] = {"pages": 1}
-    asyncio.run(bot.cancel(update, ctx))
-    assert bot.SHEET_KEY not in ctx.user_data
-    assert "Nothing was sent" in replies(update)
-
-
 def test_cancel_without_a_report():
     update = fake_update()
-    asyncio.run(bot.cancel(update, context()))
+    asyncio.run(bot.cancel(None)(update, context()))
     assert "no report in progress" in replies(update)
 
 

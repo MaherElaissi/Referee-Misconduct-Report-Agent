@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from referee_report_agent.leagues import load_leagues
+from referee_report_agent.leagues import LeagueConfig, load_leagues
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,3 +58,15 @@ def test_example_config_is_rejected_until_placeholders_are_replaced():
 def test_rejects_bad_values(tmp_path, old, new, expected):
     with pytest.raises(ValidationError, match=expected):
         load_leagues(write(tmp_path, VALID.replace(old, new)))
+
+
+def test_placeholder_test_recipient_is_rejected():
+    route = {"to": ["a@league.test"], "deadline_hours": 48}
+    config = {
+        "referee": {"name": "R", "email_cc": "r@club.test"},
+        "leagues": {"X": {**route, "display": "X", "form": "x"}},
+        "official_abuse": route,
+    }
+    assert LeagueConfig.model_validate(config).test_recipient is None
+    with pytest.raises(ValidationError):
+        LeagueConfig.model_validate({**config, "test_recipient": "you@example.com"})

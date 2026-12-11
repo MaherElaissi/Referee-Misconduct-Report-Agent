@@ -46,8 +46,28 @@ class League(Route):
 
 class LeagueConfig(BaseModel):
     referee: Referee
+    test_recipient: str | None = None  # while set, reports go only here
     leagues: dict[str, League] = Field(min_length=1)
     official_abuse: Route
+
+    @field_validator("test_recipient")
+    @classmethod
+    def _valid_test_recipient(cls, value: str | None) -> str | None:
+        return _check_emails([value])[0] if value else None
+
+    def routes(self, key: str, *, official_abused: bool = False) -> list[Route]:
+        """Who a report goes to: the league, and ASA as well if an official was abused or threatened.
+        The referee is always copied.
+
+        The only place that decides recipients, so a test address can never be bypassed.
+        """
+        routes: list[Route] = [self.league(key)]
+        if official_abused:
+            routes.append(self.official_abuse)
+        if self.test_recipient:
+            return [Route(to=[self.test_recipient], deadline_hours=min(r.deadline_hours for r in routes))]
+        me = self.referee.email_cc
+        return [r.model_copy(update={"cc": list(dict.fromkeys([*r.cc, me]))}) for r in routes]
 
     def league(self, key: str) -> League:
         try:

@@ -6,6 +6,7 @@ Gamesheets name minors and show registration IDs. Treat all of it as protected d
 - Send the AI only the gamesheet image.
 - AI processing happens in the US; files are stored in a Canadian region. Tell the leagues (task T04).
 - Only allow-listed Telegram user IDs are served.
+- Reports in progress are saved in `data/drafts/` and deleted when finished, dropped or replaced.
 - Retention: photos and raw JSON 90 days; PDFs until season end or as leagues require.
 - Secrets live in `.env` locally and a secret manager in the cloud; never in Git.
 - Real gamesheets and generated PDFs are never committed (`.gitignore`).

@@ -21,7 +21,8 @@ dependencies = [
     "httpx>=0.28.1",
     "httpx2>=2,<3",
     "anthropic>=0.40",
-    "google-api-python-client>=2",
+    "google-auth>=2",
+    "requests>=2.32",
     "google-auth-oauthlib>=1",
 ]
 

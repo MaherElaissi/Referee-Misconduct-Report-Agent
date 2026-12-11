@@ -178,6 +178,8 @@ def _result(s: dict) -> str:
     found = f"{s['players']} players, {s['cautions']} cautions, {s['send_offs']} send-offs"
     if s["model"]:
         found += f"<br><span class='muted small'>by {escape(s['model'])}</span>"
+    if s["report"]:
+        found += f"<br>Report: {escape(s['report'])}"
     if not s["doubtful"]:
         return f"{found}<br><span class='muted small'>No values to confirm</span>"
     paths = "<br>".join(escape(path) for path in s["doubtful"])

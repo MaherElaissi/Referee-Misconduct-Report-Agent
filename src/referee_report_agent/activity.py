@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS submissions (
     players INTEGER,
     cautions INTEGER,
     send_offs INTEGER,
-    doubtful TEXT
+    doubtful TEXT,
+    report TEXT
 );
 CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,6 +75,9 @@ class ActivityStore:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(submissions)")}
+            if "report" not in columns:  # databases from before the question flow
+                db.execute("ALTER TABLE submissions ADD COLUMN report TEXT")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

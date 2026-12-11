@@ -49,3 +49,15 @@ The bot asks only what the gamesheet cannot answer, one question at a time, with
 | E1 | Assistant referees and 4th official? | Confirm saved names / Edit | Always | Officials |
 | E2 | Any AR witness statement to attach? | Yes / No + text | Optional | Narrative |
 | E3 | Here's the report. Send, Edit or Cancel? | Buttons | Always, last | Signature (typed name), send |
+
+## As built
+
+`src/referee_report_agent/conversation.py` is the reference. It differs from the tables above where the 2026 form or a phone screen asked for it:
+
+- A2 to A4 are one card with a button to change each field. Only a missing date, team, game number, age group or division is asked separately.
+- B1 and B2: the red cards found on the sheet are offered first. A name or ID missing from the card entry is looked up on the roster by jersey number, and the referee confirms it.
+- C3 has the nine reasons on the 2026 form. "Other team-official offence" is only offered for non-players.
+- D1 and D2 use the form's four choices, and more than one can be ticked. Details are asked for further misconduct or coming back at the end.
+- E3 has a separate button to get the PDF without emailing it.
+- After a report is approved, another dismissal from the same game can be reported without repeating the match details.
+- The pitch diagram and "team defending this side" on page 2 are left empty.

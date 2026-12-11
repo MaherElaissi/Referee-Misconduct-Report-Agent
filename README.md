@@ -52,7 +52,7 @@ python scripts/check_config.py                  # checks leagues.yaml and that e
 ruff check . && pytest
 ```
 
-To run the bot on Windows, double-click `scripts\start_bot.cmd` (or a desktop shortcut to it). This opens the dashboard too. Elsewhere: `python -m referee_report_agent`. Run only one copy at a time.
+To run the bot on Windows, double-click `scripts\start_bot.cmd` (or a desktop shortcut to it). This opens the dashboard too. To let it email reports, follow [docs/gmail-setup.md](docs/gmail-setup.md) once. Elsewhere: `python -m referee_report_agent`. Run only one copy at a time.
 
 To see what happened to each gamesheet, the log and what needs fixing, double-click `scripts\start_dashboard.cmd` (or run `python -m referee_report_agent.dashboard`) to open a page in your browser. It is only reachable from this computer and shows no player names or IDs.
 

@@ -5,6 +5,10 @@ referee:
   name: "Your Name"            # typed signature
   email_cc: "you@example.com"
 
+# While this is set, every report goes ONLY to this address and nothing to the leagues.
+# Delete the line when testing is over.
+# test_recipient: "you@your-mail.com"
+
 leagues:
   EMSA_COMMUNITY:
     display: "EMSA Community"

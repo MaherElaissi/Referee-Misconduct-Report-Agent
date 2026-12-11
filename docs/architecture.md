@@ -23,7 +23,7 @@ flowchart LR
 | Extraction | `preprocessing.py`, `extraction.py` | Preprocess image, call vision model, return validated schema |
 | Schema | `models.py` | Pydantic models with value/confidence/illegible/source per field |
 | Validation | `validation.py` | Rules that turn doubts into questions |
-| Conversation | `conversation.py` | State machine and question script |
+| Conversation | `conversation.py`, `report_chat.py` | What to ask next and the resulting report; showing it in Telegram |
 | PDF | `pdf.py` | Map, fill, flatten, preview |
 | Email | `mailer.py` | Gmail API send, SMTP fallback |
 | Routing | `leagues.py` | Recipients, deadlines, form per league |

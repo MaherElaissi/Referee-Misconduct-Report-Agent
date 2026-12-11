@@ -19,6 +19,8 @@ def main() -> int:
         problems += not form.exists()
         print(f"{key:10} {status:12} {league.deadline_hours:>3}h  to={', '.join(league.to)}  form={form.name}")
     print(f"official abuse: {config.official_abuse.deadline_hours}h  to={', '.join(config.official_abuse.to)}")
+    if config.test_recipient:
+        print(f"TEST MODE: every report goes only to {config.test_recipient}")
     return 1 if problems else 0
 
 
