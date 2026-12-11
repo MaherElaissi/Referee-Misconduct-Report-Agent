@@ -11,5 +11,5 @@ repos:
         name: block real gamesheets, PDFs and secrets
         entry: files that may contain minors' data or secrets must not be committed
         language: fail
-        files: (^\.env$|credentials\.json$|token\.json$|^data/|^tests/fixtures/gamesheets/|^config/leagues\.yaml$|\.pdf$)
+        files: (^\.env$|^secrets/|credentials\.json$|token\.json$|^data/|^tests/fixtures/gamesheets/|^config/leagues\.yaml$|\.pdf$)
         exclude: ^tests/fixtures/sample_blank\.pdf$

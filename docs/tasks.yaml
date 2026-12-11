@@ -87,7 +87,7 @@ phases:
         title: "Set up Google Cloud project and Gmail API (gmail.send scope)"
         labels: [setup, email]
         body: |
-          Follow `docs/gmail-setup.md`: a Personal-mode Google app with a Desktop client, `credentials.json` (gitignored), then sign in once.
+          Follow `docs/gmail-setup.md`: a Personal-mode Google app with a Desktop client, `secrets/credentials.json` (gitignored), then sign in once.
       - id: T13
         title: "Scaffold the Python project"
         labels: [setup]

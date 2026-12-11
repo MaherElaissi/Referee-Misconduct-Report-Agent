@@ -1,12 +1,14 @@
 """Email a finished report from the referee's own Gmail account (tasks T33, T34).
 
-    python -m referee_report_agent.mailer      # sign in once; see docs/gmail-setup.md
+    python -m referee_report_agent.mailer           # sign in once; see docs/gmail-setup.md
+    python -m referee_report_agent.mailer --check   # test the connection; sends nothing
 
 The only permission asked for is to send: the bot cannot read, search or delete any mail.
 """
 
 import base64
 import logging
+import os
 import sys
 from email.message import EmailMessage
 from pathlib import Path
@@ -93,11 +95,39 @@ class GmailSender:
             raise MailError("gmail_error", f"Gmail returned {response.status_code} {_reason(response)}".strip())
         return response.json()["id"]
 
-    def _credentials(self) -> Credentials:
+    def check(self) -> str:
+        """Test the sign-in and the Gmail API without sending anything. Returns "connected" or a problem code.
+
+        It renews the sign-in, then asks Gmail to send a request with no email in it. Gmail must refuse that with
+        400; any other answer says what is wrong (sign-in withdrawn, Gmail API turned off, no connection).
+        """
+        if not self.connected:
+            return "no_gmail"
+        try:
+            session = AuthorizedSession(self._credentials(renew=True))
+            response = session.post(SEND_URL, json={}, timeout=TIMEOUT_SECONDS)  # nothing to send
+        except MailError as e:
+            return e.problem
+        except RefreshError:
+            return "gmail_signin"
+        except (requests.exceptions.RequestException, GoogleAuthError):
+            return "gmail_network"
+        if response.status_code == 400:
+            return "connected"
+        if response.status_code == 401 or "insufficient" in response.text.lower():
+            return "gmail_signin"
+        if response.status_code == 403 and (
+            "SERVICE_DISABLED" in response.text or "accessNotConfigured" in response.text
+        ):
+            return "gmail_api_off"
+        log.warning("Gmail check: unexpected answer %s %s", response.status_code, _reason(response))
+        return "gmail_error"
+
+    def _credentials(self, *, renew: bool = False) -> Credentials:
         """A valid sign-in, renewed if needed. Everything here happens before anything is sent."""
         try:
             credentials = Credentials.from_authorized_user_file(str(self._token_file), SCOPES)
-            if not credentials.valid:
+            if renew or not credentials.valid:
                 credentials.refresh(Request())
                 save_token(credentials, self._token_file)
         except (OSError, ValueError, RefreshError) as e:  # no file, not a token file, or withdrawn/expired
@@ -115,7 +145,11 @@ def _reason(response: requests.Response) -> str:
 
 
 def save_token(credentials: Credentials, token_file: Path) -> None:
-    token_file.write_text(credentials.to_json(), encoding="utf-8")
+    """Written whole and then renamed, because the bot and the dashboard may both renew it."""
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    temporary = token_file.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_text(credentials.to_json(), encoding="utf-8")
+    temporary.replace(token_file)
 
 
 def sign_in(settings: Settings) -> None:
@@ -128,4 +162,8 @@ def sign_in(settings: Settings) -> None:
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        result = GmailSender(get_settings().gmail_token_file).check()
+        print("Gmail is connected." if result == "connected" else f"Gmail is not ready: {result}")
+        sys.exit(result != "connected")
     sign_in(get_settings())

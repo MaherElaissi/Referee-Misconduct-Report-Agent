@@ -18,11 +18,11 @@ Open <https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.co
 
 ## 3. Put the file in the project
 
-Rename the downloaded file to `credentials.json` and move it to the project's main folder, next to `README.md`. Git ignores it. Never share it or paste it into a chat.
+Rename the downloaded file to `credentials.json` and put it in a folder named `secrets` inside the project. Git ignores that whole folder. Never share it or paste it into a chat.
 
 ## 4. Sign in
 
-Double-click `scripts\connect_gmail.cmd`, or run `python -m referee_report_agent.mailer`. Your browser opens: choose your account and allow the app to send email. This creates `token.json`, which is also private and ignored by Git.
+Double-click `scripts\connect_gmail.cmd`, or run `python -m referee_report_agent.mailer`. Your browser opens: choose your account and allow the app to send email. This creates `secrets/token.json`, which is also private.
 
 Restart the bot. The review now has a **Send** button.
 
@@ -37,4 +37,4 @@ With this route Google warns that it has not verified the app. That is expected,
 
 ## To disconnect
 
-Delete `token.json`, and remove the app's access at <https://myaccount.google.com/connections>.
+Delete `secrets/token.json`, and remove the app's access at <https://myaccount.google.com/connections>.

@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     gemini_fallback_models: Annotated[list[str], NoDecode] = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
     anthropic_api_key: SecretStr | None = None
-    gmail_credentials_file: Path = Path("credentials.json")
-    gmail_token_file: Path = Path("token.json")
+    gmail_credentials_file: Path = PROJECT_ROOT / "secrets" / "credentials.json"
+    gmail_token_file: Path = PROJECT_ROOT / "secrets" / "token.json"
     data_dir: Path = Path("./data")
     leagues_file: Path = PROJECT_ROOT / "config" / "leagues.yaml"
     forms_dir: Path = PROJECT_ROOT / "forms"

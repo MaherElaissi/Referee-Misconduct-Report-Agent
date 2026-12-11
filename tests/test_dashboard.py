@@ -3,17 +3,20 @@
 import logging
 import socket
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 from pydantic import ValidationError
 
-from referee_report_agent import diagnosis
+from referee_report_agent import dashboard, diagnosis
 from referee_report_agent.activity import ActivityLogHandler, ActivityStore, RedactingFormatter, Status, now
-from referee_report_agent.dashboard import HOST, Server, make_handler, open_server, render
+from referee_report_agent.connections import record, state_key
+from referee_report_agent.dashboard import HOST, Server, check_gmail, make_handler, open_server, render
 from referee_report_agent.diagnosis import PROBLEMS, open_issues
 from referee_report_agent.settings import Settings
 
@@ -175,3 +178,97 @@ def test_port_used_by_another_program_is_skipped(store):
         for running_server in (server, other):
             running_server.shutdown()
             running_server.server_close()
+
+
+# --- Gmail ---
+
+
+def test_gmail_tile_and_issues(running, settings, monkeypatch):
+    sender = SimpleNamespace(check=lambda: "gmail_api_off")
+    assert check_gmail(running, sender) == "gmail_api_off"
+    page = render(running, settings)
+    assert "Problem" in page and PROBLEMS["gmail_api_off"].title in page
+    running.set_state("mail_problem", "gmail_network")
+    sender.check = lambda: "connected"
+    check_gmail(running, sender)
+    page = render(running, settings)
+    assert "Connected" in page and "checked just now" in page
+    assert running.state("mail_problem") == ""  # a working connection settles an old sending error
+    assert blocking(running, settings) == []
+
+
+def test_unsure_send_is_not_cleared_by_a_check(running, settings):
+    running.set_state("mail_problem", "mail_unsure")
+    check_gmail(running, SimpleNamespace(check=lambda: "connected"))
+    assert blocking(running, settings) == ["mail_unsure"]
+
+
+def test_not_signed_in_is_a_warning_not_a_block(running, settings, tmp_path):
+    check_gmail(running, SimpleNamespace(check=lambda: "no_gmail"))
+    assert "Not connected" in render(running, settings)
+    assert blocking(running, settings.model_copy(update={"gmail_token_file": tmp_path / "none.json"})) == []
+
+
+def test_watcher_checks_again_when_the_sign_in_appears(store, tmp_path, monkeypatch):
+    results = iter(["no_gmail", "connected"])
+    monkeypatch.setattr(dashboard.GmailSender, "check", lambda self: next(results))
+    monkeypatch.setattr(dashboard, "GMAIL_WATCH_SECONDS", 0.01)
+    stop, token = threading.Event(), tmp_path / "token.json"
+    watcher = threading.Thread(target=dashboard.watch_gmail, args=(store, token, stop))
+    watcher.start()
+    try:
+        wait_for(lambda: (store.state(state_key("gmail")) or "").startswith("no_gmail"))
+        token.write_text("{}", encoding="utf-8")
+        wait_for(lambda: (store.state(state_key("gmail")) or "").startswith("connected"))
+    finally:
+        stop.set()
+        watcher.join()
+
+
+def wait_for(condition, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+# --- Check connections button ---
+
+
+def test_connections_table_shows_each_service(running, settings):
+    record(running, "telegram", "connected", "@test_bot")
+    record(running, "gemini:gemini-3.8-flash", "gemini_key", "Gemini answered 400 INVALID_ARGUMENT")
+    record(running, "gemini:gemini-3.6-flash", "gemini_model", "Gemini answered 404 NOT_FOUND")
+    page = render(running, settings)
+    assert "@test_bot" in page and "Gemini, main model gemini-3.8-flash" in page
+    assert "Gemini, backup gemini-3.5-flash-lite" in page and "Not checked yet" in page
+    assert blocking(running, settings) == ["gemini_key"]  # a broken backup is worth fixing, not blocking
+    titles = [issue.problem.title for issue in open_issues(running, settings)]
+    assert PROBLEMS["gemini_model"].title in titles
+    record(running, "gemini:gemini-3.6-flash", "gemini_key", "Gemini answered 400 INVALID_ARGUMENT")
+    [key] = [i for i in open_issues(running, settings) if i.problem is PROBLEMS["gemini_key"]]
+    assert "main model gemini-3.8-flash, Gemini, backup gemini-3.6-flash" in key.detail  # one issue, not two
+
+
+def test_button_runs_the_checks_only_when_pressed_by_this_page(store, settings, monkeypatch):
+    calls = []
+    monkeypatch.setattr(dashboard, "check_all", lambda s, current: calls.append(current))
+    server = Server((HOST, 0), None)
+    port = server.server_address[1]
+    server.RequestHandlerClass = make_handler(store, port, lambda: settings)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://{HOST}:{port}/check"
+    try:
+        assert urlopen(Request(url, method="POST", headers={dashboard.BUTTON_HEADER: "1"})).status == 204
+        refused = [
+            {},  # a form on another website cannot add the header
+            {dashboard.BUTTON_HEADER: "1", "Origin": "https://evil.example"},
+            {dashboard.BUTTON_HEADER: "1", "Host": "evil.example"},
+        ]
+        for headers in refused:
+            with pytest.raises(HTTPError, match="403"):
+                urlopen(Request(url, method="POST", headers=headers))
+        assert len(calls) == 1
+    finally:
+        server.shutdown()
+        server.server_close()

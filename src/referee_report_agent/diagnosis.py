@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import SecretStr, ValidationError
 
 from .activity import ActivityStore, Status
+from .connections import Result, last_result, services
 from .leagues import load_leagues
 from .settings import PROJECT_ROOT, Settings
 
@@ -141,6 +142,12 @@ PROBLEMS: dict[str, Problem] = {
         "I couldn't email the report: the Gmail sign-in has expired or is missing. Sign in again (the dashboard says "
         "how), then tap Send again. Your report is saved.",
     ),
+    "gmail_api_off": Problem(
+        "The Gmail API is turned off for your Google app",
+        "Turn it on at https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com (same project "
+        "as credentials.json). The dashboard checks again within a few minutes.",
+        "I couldn't email the report: the Gmail API is turned off. The dashboard says how to fix it.",
+    ),
     "gmail_network": Problem(
         "The bot could not reach Gmail",
         "Check this computer's internet connection, then tap Send again.",
@@ -176,7 +183,12 @@ def bot_running(store: ActivityStore, at: datetime | None = None) -> bool:
 def open_issues(store: ActivityStore, settings: Settings | ValidationError, at: datetime | None = None) -> list[Issue]:
     """Everything that needs attention now, blocking issues first. A reading problem closes once a sheet is read."""
     at = at or datetime.now(UTC)
-    issues = [*_bot_issues(store, at), *_config_issues(settings), *_sheet_issues(store), *_mail_issues(store)]
+    issues = [
+        *_bot_issues(store, at),
+        *_config_issues(settings),
+        *_sheet_issues(store),
+        *_connection_issues(store, settings),
+    ]
     return sorted(issues, key=lambda issue: issue.severity is not Severity.BLOCKING)
 
 
@@ -239,10 +251,31 @@ def _config_issues(settings: Settings | ValidationError) -> Iterator[Issue]:
         yield _warning("form_missing", ", ".join(missing))
 
 
-def _mail_issues(store: ActivityStore) -> Iterator[Issue]:
-    """The last attempt to email a report, until one succeeds."""
+NOT_SET_UP = {"no_gmail", "no_token", "no_gemini_key"}  # reported once, by _config_issues
+
+
+def gmail_check(store: ActivityStore) -> Result | None:
+    return last_result(store, "gmail")
+
+
+def _connection_issues(store: ActivityStore, settings: Settings | ValidationError) -> Iterator[Issue]:
+    """Failed connection checks, and the last attempt to email a report until one succeeds."""
+    gmail = gmail_check(store)
+    if isinstance(settings, Settings):
+        failed: dict[str, list] = {}  # one issue per problem, naming every service that has it
+        for service in services(settings):
+            result = last_result(store, service.key)
+            if result is None or result.ok or result.result in NOT_SET_UP:
+                continue
+            failed.setdefault(result.result if result.result in PROBLEMS else "bug", []).append((service, result))
+        for code, entries in failed.items():
+            names = ", ".join(service.label for service, _ in entries)
+            details = " ".join(dict.fromkeys(result.detail for _, result in entries if result.detail))
+            checked = f"{names}: checked {entries[0][1].at.astimezone():%H:%M}. {details}".strip()
+            backups_only = all(service.backup for service, _ in entries)
+            yield (_warning if backups_only else _blocking)(code, checked)
     code = store.state("mail_problem")
-    if code in PROBLEMS:
+    if code in PROBLEMS and not (gmail and code == gmail.result):
         yield _blocking(code)
 
 

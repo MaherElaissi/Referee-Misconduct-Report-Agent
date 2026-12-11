@@ -132,3 +132,40 @@ def test_sign_in_explains_a_missing_credentials_file(tmp_path):
 
 def test_only_the_send_permission_is_requested():
     assert SCOPES == ["https://www.googleapis.com/auth/gmail.send"]
+
+
+# --- connection check: never sends ---
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "result"),
+    [
+        (400, {"error": {"status": "INVALID_ARGUMENT"}}, "connected"),
+        (401, {}, "gmail_signin"),
+        (403, {"error": {"message": "Request had insufficient authentication scopes."}}, "gmail_signin"),
+        (403, {"error": {"status": "PERMISSION_DENIED", "details": [{"reason": "SERVICE_DISABLED"}]}}, "gmail_api_off"),
+        (500, {}, "gmail_error"),
+    ],
+)
+def test_check_reads_gmails_answer(token, monkeypatch, status, body, result):
+    monkeypatch.setattr(Credentials, "refresh", Mock())  # renewing works
+    request = answer(monkeypatch, status, body)
+    assert GmailSender(token).check() == result
+    assert request.call_args.kwargs["json"] == {}  # no message, so nothing can be sent
+
+
+def test_check_renews_the_sign_in_first(token, monkeypatch):
+    monkeypatch.setattr(Credentials, "refresh", Mock(side_effect=RefreshError("revoked")))
+    request = answer(monkeypatch, 400)
+    assert GmailSender(token).check() == "gmail_signin"
+    request.assert_not_called()
+
+
+def test_check_without_connection(token, monkeypatch):
+    monkeypatch.setattr(Credentials, "refresh", Mock())
+    answer(monkeypatch, error=requests.exceptions.ConnectionError())
+    assert GmailSender(token).check() == "gmail_network"
+
+
+def test_check_without_sign_in(tmp_path):
+    assert GmailSender(tmp_path / "token.json").check() == "no_gmail"
