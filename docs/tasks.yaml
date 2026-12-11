@@ -135,7 +135,7 @@ phases:
         title: "Model bake-off script on the test set"
         labels: [ai, quality]
         body: |
-          Run Gemini 3 Flash, Claude Sonnet 5.5 (and optionally an OpenAI model) over the fixtures; score exact match on registration IDs, jersey numbers and names. Pick primary + checker from the results.
+          Run Gemini 3.8 Flash, Claude Sonnet 5.5 (and optionally an OpenAI model) over the fixtures; score exact match on registration IDs, jersey numbers and names. Pick primary + checker from the results.
 
   - id: P3
     name: "Phase 3 - PDF (MVP weekend 2)"

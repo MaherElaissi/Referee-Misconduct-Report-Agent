@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     allowed_telegram_user_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
     gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.8-flash"
     anthropic_api_key: SecretStr | None = None
     gmail_credentials_file: Path = Path("credentials.json")
     gmail_token_file: Path = Path("token.json")

@@ -20,13 +20,14 @@ flowchart LR
 | Component | Module (planned) | Responsibility |
 | --- | --- | --- |
 | Channel | `src/referee_report_agent/telegram_bot.py` | Receive files, ask questions, show preview, allow-list |
-| Extraction | `extraction.py` | Preprocess image, call vision model, return validated schema |
+| Extraction | `preprocessing.py`, `extraction.py` | Preprocess image, call vision model, return validated schema |
 | Schema | `models.py` | Pydantic models with value/confidence/illegible/source per field |
 | Validation | `validation.py` | Rules that turn doubts into questions |
 | Conversation | `conversation.py` | State machine and question script |
 | PDF | `pdf.py` | Map, fill, flatten, preview |
 | Email | `mailer.py` | Gmail API send, SMTP fallback |
 | Routing | `leagues.py` | Recipients, deadlines, form per league |
+| Dashboard | `activity.py`, `diagnosis.py`, `dashboard.py` | Record each sheet's outcome and the log, explain what is blocking, local web page |
 | Audit | `audit.py` | SQLite records, file storage, retention |
 
 Keep the core channel-agnostic: `image -> confirmed JSON -> PDF -> email`, so WhatsApp or a web form can be added later without a rewrite.

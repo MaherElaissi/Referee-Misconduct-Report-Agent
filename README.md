@@ -7,7 +7,7 @@ A Telegram bot that turns a photo of a soccer gamesheet into a referee-approved 
 ## How it works
 
 1. The referee sends the gamesheet to the bot **as a file** (not a compressed photo).
-2. A vision model (Gemini 3 Flash, checked by Claude) reads it into JSON: game, teams, players, cautions, send-offs. Unreadable values are flagged, never guessed.
+2. A vision model (Gemini 3.8 Flash, checked by Claude) reads it into JSON: game, teams, players, cautions, send-offs. Unreadable values are flagged, never guessed.
 3. The bot validates the data (ID format, second-caution logic, roster) and asks only about gaps or doubtful values, one button question at a time. See [docs/question-script.md](docs/question-script.md).
 4. It fills and flattens the Alberta Soccer fillable misconduct PDF and shows a preview.
 5. **Nothing is sent until the referee taps Send.** The PDF goes from the referee's own Gmail to the league, CC the referee.
@@ -20,7 +20,7 @@ See [docs/architecture.md](docs/architecture.md) for the components.
 | Layer | Choice |
 | --- | --- |
 | Messaging | Telegram Bot API, python-telegram-bot 22.x |
-| Vision AI | Gemini 3 Flash (paid tier), Claude Sonnet 5.5 as second reader |
+| Vision AI | Gemini 3.8 Flash (paid tier), Claude Sonnet 5.5 as second reader |
 | PDF | pypdf (fill + flatten), pypdfium2 (preview) |
 | Email | Gmail API, `gmail.send` scope (SMTP app password fallback) |
 | Storage | SQLite + files locally; Cloud Storage/Blob in a Canadian region when deployed |
@@ -51,6 +51,10 @@ copy config\leagues.example.yaml config\leagues.yaml   # then fill in (T01-T03)
 python scripts/check_config.py                  # checks leagues.yaml and that each form PDF is in forms/
 ruff check . && pytest
 ```
+
+To run the bot on Windows, double-click `scripts\start_bot.cmd` (or a desktop shortcut to it). Elsewhere: `python -m referee_report_agent`. Run only one copy at a time.
+
+To see what happened to each gamesheet, the log and what needs fixing, double-click `scripts\start_dashboard.cmd` (or run `python -m referee_report_agent.dashboard`) to open a page in your browser. It is only reachable from this computer and shows no player names or IDs.
 
 ## Working with the plan
 
